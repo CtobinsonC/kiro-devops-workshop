@@ -1,0 +1,14 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Recordatorio de Test para Archivos JS",
+      "trigger": "PostFileCreate",
+      "matcher": "src/.*\\.js$",
+      "action": {
+        "type": "agent",
+        "prompt": "El usuario acaba de crear un nuevo archivo JavaScript en la carpeta `src/`. Recuérdale amablemente en español que debe crear el archivo de test correspondiente en la carpeta `test/`, siguiendo el patrón de nomenclatura `*.test.js` o `*.spec.js` que usa Jest. Menciona el nombre del archivo que acaba de crear para que sea específico y útil."
+      }
+    }
+  ]
+}

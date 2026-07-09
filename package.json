@@ -1,0 +1,27 @@
+{
+  "name": "kiro-devops-workshop-1",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "jest",
+    "lint": "eslint src/",
+    "build": "node --check src/index.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CtobinsonC/kiro-devops-workshop.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/CtobinsonC/kiro-devops-workshop/issues"
+  },
+  "homepage": "https://github.com/CtobinsonC/kiro-devops-workshop#readme",
+  "devDependencies": {
+    "eslint": "^10.6.0",
+    "jest": "^30.4.2"
+  }
+}

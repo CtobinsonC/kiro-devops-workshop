@@ -1,0 +1,79 @@
+# ==========================================
+# Node.js
+# ==========================================
+
+# Dependencias instaladas
+node_modules/
+
+# Logs de npm/yarn
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.log
+logs/
+
+# ==========================================
+# Variables de entorno (nunca subir al repo)
+# ==========================================
+
+.env
+.env.local
+.env.development
+.env.test
+.env.production
+.env.*.local
+
+# ==========================================
+# Build y cobertura
+# ==========================================
+
+dist/
+build/
+coverage/
+.nyc_output/
+
+# ==========================================
+# Cache y herramientas
+# ==========================================
+
+.npm
+.eslintcache
+.cache/
+.jest-cache/
+
+# ==========================================
+# AWS
+# ==========================================
+
+# Credenciales y llaves (nunca subir)
+*.pem
+*.key
+.aws/
+
+# Artefactos de deploy para Lambda
+*.zip
+
+# ==========================================
+# Sistema operativo
+# ==========================================
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# ==========================================
+# IDEs y editores
+# ==========================================
+
+.vscode/
+.idea/
+*.swp
+*.swo
+*.suo

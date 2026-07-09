@@ -1,0 +1,14 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Validar Step de Tests en Workflows",
+      "trigger": "PreToolUse",
+      "matcher": "fs_write|str_replace|fs_append",
+      "action": {
+        "type": "agent",
+        "prompt": "Antes de ejecutar esta operación de escritura, verifica si el archivo destino está dentro de la carpeta `.github/workflows/`. Si es así, revisa el contenido YAML que se va a escribir y comprueba que incluya al menos un step relacionado con la ejecución de tests (por ejemplo: `npm test`, `jest`, `run: npm test`, o similar). Si el contenido NO incluye un step de tests, bloquea la operación con exit code 2 e indica claramente en español que el workflow no cumple con los estándares del equipo porque le falta el step de pruebas, y sugiere agregar el step correspondiente antes de continuar. Si el archivo destino NO es un workflow de GitHub Actions, permite la operación sin restricciones."
+      }
+    }
+  ]
+}
