@@ -1,40 +1,82 @@
+# Workflow de Integración Continua
+# Se encarga de validar la calidad del código en cada push o pull request hacia main.
 name: Integración Continua - Lint, Pruebas y Construcción
 
+# Define los eventos que disparan este workflow
 on:
   push:
     branches:
-      - main
+      - main          # Se ejecuta cuando se hace push directo a main
   pull_request:
     branches:
-      - main
+      - main          # Se ejecuta cuando se abre o actualiza un PR hacia main
 
 jobs:
   validacion:
-    name: Lint, Pruebas y Construcción
+    name: Lint, Pruebas y Construcción (Node ${{ matrix.node-version }})
+    # Usamos la última versión de Ubuntu como entorno de ejecución
     runs-on: ubuntu-latest
 
+    # Strategy matrix: ejecuta el job en paralelo para cada versión de Node.js
+    # Esto garantiza compatibilidad con Node 18 (LTS anterior) y Node 20 (LTS actual)
+    strategy:
+      matrix:
+        node-version: ['18', '20']
+      # Si una versión falla, las demás continúan ejecutándose
+      fail-fast: false
+
     steps:
+      # Paso 1: Obtener el código fuente del repositorio
       - name: Obtener código fuente
         uses: actions/checkout@v4
 
-      - name: Configurar Node.js
+      # Paso 2: Configurar Node.js con la versión definida en la matrix
+      # Se activa el caché de npm para acelerar instalaciones futuras
+      - name: Configurar Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: ${{ matrix.node-version }}
           cache: 'npm'
 
+      # Paso 3: Restaurar caché de node_modules
+      # La clave incluye el SO, la versión de Node y el hash de package-lock.json
+      # Si el package-lock.json no cambió, se restaura el caché y se omite npm ci
+      - name: Restaurar caché de node_modules
+        id: cache-node-modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node-${{ matrix.node-version }}-${{ hashFiles('package-lock.json') }}
+          # Clave de respaldo: si no hay coincidencia exacta, usa el caché más reciente
+          # de la misma versión de Node para acelerar la instalación parcial
+          restore-keys: |
+            ${{ runner.os }}-node-${{ matrix.node-version }}-
+
+      # Paso 4: Instalar las dependencias del proyecto
+      # Se usa "npm ci" en lugar de "npm install" para garantizar
+      # instalaciones limpias y reproducibles en CI
+      # Solo se ejecuta si no hubo un hit exacto en el caché
       - name: Instalar dependencias
+        if: steps.cache-node-modules.outputs.cache-hit != 'true'
         run: npm ci
 
-      - name: Ejecutar Lint (ESLint)
+      # Paso 4: Ejecutar el linter (ESLint)
+      # Verifica que el código cumpla con las reglas de estilo y calidad estática
+      - name: Ejecutar Lint
         run: npm run lint
 
-      - name: Ejecutar Pruebas (Jest)
-        run: npm test
+      # Paso 5: Ejecutar las pruebas automatizadas con Jest
+      # Valida que la lógica del código funcione correctamente
+      - name: Ejecutar Pruebas
+        run: npm run test
 
+      # Paso 6: Construir el artefacto final del proyecto
+      # Genera los archivos listos para desplegar en AWS (Lambda o ECS)
       - name: Construir artefacto
         run: npm run build
 
+      # Paso 7: Notificar al canal de Slack si algún paso anterior falló
+      # Solo se ejecuta en caso de fallo gracias a la condición "if: failure()"
       - name: Notificar fallo en Slack
         if: failure()
         uses: slackapi/slack-github-action@v1
@@ -53,5 +95,6 @@ jobs:
               ]
             }
         env:
+          # Secret con prefijo CARVAJAL_ según estándar del equipo
           SLACK_WEBHOOK_URL: ${{ secrets.CARVAJAL_SLACK_WEBHOOK_URL }}
           SLACK_WEBHOOK_TYPE: INCOMING_WEBHOOK

@@ -1,0 +1,307 @@
+# Workflow de Validación de Pull Requests
+# Verifica que el PR cumpla con los estándares del equipo antes de ser mergeado.
+name: Validación de Pull Request
+
+# Solo se ejecuta en eventos de pull request
+on:
+  pull_request:
+    types:
+      - opened       # Cuando se abre un nuevo PR
+      - edited       # Cuando se edita el título o descripción
+      - synchronize  # Cuando se hace push de nuevos commits al PR
+      - reopened     # Cuando se reabre un PR cerrado
+
+# Permisos necesarios para comentar en PRs, asignar labels y leer contenido
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  # ──────────────────────────────────────────────────────────────
+  # JOB 1: Validar que el título sigue el estándar Conventional Commits
+  # Ejemplos válidos: feat: agregar login, fix: corregir bug en API
+  # ──────────────────────────────────────────────────────────────
+  validar-titulo:
+    name: Validar Título (Conventional Commits)
+    runs-on: ubuntu-latest
+
+    steps:
+      # Paso 1: Verificar el formato del título del PR con una expresión regular
+      # Tipos permitidos: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert
+      - name: Validar formato de título del PR
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          # Patrón de Conventional Commits:
+          # tipo(scope opcional): descripción
+          PATTERN="^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\(.+\))?: .{1,100}$"
+
+          echo "Título del PR: $PR_TITLE"
+          echo "Validando contra el patrón de Conventional Commits..."
+
+          if echo "$PR_TITLE" | grep -qE "$PATTERN"; then
+            echo "✅ El título cumple con el estándar Conventional Commits."
+          else
+            echo "❌ El título NO cumple con el estándar Conventional Commits."
+            echo ""
+            echo "Formato esperado:  tipo(scope): descripción"
+            echo "Ejemplos válidos:"
+            echo "  feat: agregar autenticación con JWT"
+            echo "  fix(api): corregir error 500 en endpoint de usuarios"
+            echo "  docs: actualizar README con instrucciones de instalación"
+            echo "  chore: actualizar dependencias de desarrollo"
+            echo ""
+            echo "Tipos permitidos: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert"
+            exit 1
+          fi
+
+      # Paso 2: Comentar en el PR si la validación del título falla
+      - name: Comentar error de título en el PR
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: `## ❌ Título del PR inválido
+
+            El título **\`${{ github.event.pull_request.title }}\`** no sigue el estándar [Conventional Commits](https://www.conventionalcommits.org/).
+
+            **Formato requerido:** \`tipo(scope opcional): descripción\`
+
+            **Tipos permitidos:**
+            | Tipo | Cuándo usarlo |
+            |------|---------------|
+            | \`feat\` | Nueva funcionalidad |
+            | \`fix\` | Corrección de bug |
+            | \`docs\` | Cambios en documentación |
+            | \`style\` | Formato, espacios (sin cambios de lógica) |
+            | \`refactor\` | Refactorización de código |
+            | \`perf\` | Mejoras de rendimiento |
+            | \`test\` | Agregar o corregir tests |
+            | \`build\` | Sistema de build o dependencias |
+            | \`ci\` | Cambios en pipelines de CI/CD |
+            | \`chore\` | Tareas de mantenimiento |
+            | \`revert\` | Revertir un commit anterior |
+
+            **Ejemplos válidos:**
+            \`\`\`
+            feat: agregar autenticación con JWT
+            fix(api): corregir error 500 en endpoint de usuarios
+            docs: actualizar README con instrucciones de instalación
+            \`\`\`
+
+            Por favor edita el título del PR y vuelve a intentarlo.`
+            })
+
+      # Paso 3: Notificar fallo en Slack
+      - name: Notificar fallo en Slack
+        if: failure()
+        uses: slackapi/slack-github-action@v1
+        with:
+          payload: |
+            {
+              "text": ":red_circle: *Fallo en el pipeline*",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": ":red_circle: *Fallo en validación de PR*\n*Repositorio:* ${{ github.repository }}\n*PR:* ${{ github.event.pull_request.title }}\n*Autor:* ${{ github.actor }}\n*Ver detalles:* <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|Ver ejecución>"
+                  }
+                }
+              ]
+            }
+        env:
+          # Secret con prefijo CARVAJAL_ según estándar del equipo
+          SLACK_WEBHOOK_URL: ${{ secrets.CARVAJAL_SLACK_WEBHOOK_URL }}
+          SLACK_WEBHOOK_TYPE: INCOMING_WEBHOOK
+
+  # ──────────────────────────────────────────────────────────────
+  # JOB 2: Ejecutar tests con cobertura y fallar si es menor al 80%
+  # ──────────────────────────────────────────────────────────────
+  cobertura-tests:
+    name: Pruebas con Cobertura (mínimo 80%)
+    runs-on: ubuntu-latest
+
+    steps:
+      # Paso 1: Obtener el código fuente del PR
+      - name: Obtener código fuente
+        uses: actions/checkout@v4
+
+      # Paso 2: Configurar Node.js 20 según estándar del equipo
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      # Paso 3: Restaurar caché de node_modules para acelerar la instalación
+      - name: Restaurar caché de node_modules
+        id: cache-node-modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node-20-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-20-
+
+      # Paso 4: Instalar dependencias solo si no hay caché disponible
+      - name: Instalar dependencias
+        if: steps.cache-node-modules.outputs.cache-hit != 'true'
+        run: npm ci
+
+      # Paso 5: Ejecutar tests con reporte de cobertura en formato JSON y texto
+      # El umbral del 80% está configurado en package.json bajo jest.coverageThreshold
+      - name: Ejecutar pruebas con cobertura
+        run: npm run test:coverage
+        continue-on-error: true  # Capturamos el resultado para el comentario aunque falle
+        id: run-tests
+
+      # Paso 6: Verificar que la cobertura supera el umbral mínimo del 80%
+      - name: Verificar umbral de cobertura (80%)
+        run: |
+          if [ "${{ steps.run-tests.outcome }}" == "failure" ]; then
+            echo "❌ Las pruebas fallaron o la cobertura es menor al 80%."
+            exit 1
+          fi
+          echo "✅ Cobertura supera el umbral mínimo del 80%."
+
+      # Paso 7: Leer el resumen de cobertura generado por Jest (coverage-summary.json)
+      - name: Leer resumen de cobertura
+        id: coverage-summary
+        if: always()
+        run: |
+          if [ -f coverage/coverage-summary.json ]; then
+            LINES=$(node -e "const c=require('./coverage/coverage-summary.json').total; console.log(c.lines.pct)")
+            STMTS=$(node -e "const c=require('./coverage/coverage-summary.json').total; console.log(c.statements.pct)")
+            FUNCS=$(node -e "const c=require('./coverage/coverage-summary.json').total; console.log(c.functions.pct)")
+            BRANCH=$(node -e "const c=require('./coverage/coverage-summary.json').total; console.log(c.branches.pct)")
+            echo "lines=$LINES" >> $GITHUB_OUTPUT
+            echo "statements=$STMTS" >> $GITHUB_OUTPUT
+            echo "functions=$FUNCS" >> $GITHUB_OUTPUT
+            echo "branches=$BRANCH" >> $GITHUB_OUTPUT
+            echo "available=true" >> $GITHUB_OUTPUT
+          else
+            echo "available=false" >> $GITHUB_OUTPUT
+          fi
+
+      # Paso 8: Publicar comentario con el resumen de cobertura en el PR
+      # Si ya existe un comentario previo, lo actualiza en lugar de crear uno nuevo
+      - name: Comentar resumen de cobertura en el PR
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const available = '${{ steps.coverage-summary.outputs.available }}' === 'true';
+            const testOutcome = '${{ steps.run-tests.outcome }}';
+            const statusIcon = testOutcome === 'success' ? '✅' : '❌';
+            const statusText = testOutcome === 'success'
+              ? 'Cobertura aprobada — supera el umbral mínimo del 80%'
+              : 'Cobertura reprobada — por debajo del umbral mínimo del 80%';
+
+            let coverageTable = '';
+            if (available) {
+              const lines    = '${{ steps.coverage-summary.outputs.lines }}';
+              const stmts    = '${{ steps.coverage-summary.outputs.statements }}';
+              const funcs    = '${{ steps.coverage-summary.outputs.functions }}';
+              const branches = '${{ steps.coverage-summary.outputs.branches }}';
+              const icon = (pct) => parseFloat(pct) >= 80 ? '✅' : '❌';
+
+              coverageTable = `
+            | Métrica    | Cobertura | Estado |
+            |------------|-----------|--------|
+            | Líneas     | ${lines}% | ${icon(lines)} |
+            | Sentencias | ${stmts}% | ${icon(stmts)} |
+            | Funciones  | ${funcs}% | ${icon(funcs)} |
+            | Ramas      | ${branches}% | ${icon(branches)} |
+
+            > Umbral mínimo requerido: **80%** en todas las métricas`;
+            } else {
+              coverageTable = '\n> ⚠️ No se encontró el archivo de cobertura. Verifica que los tests generan `coverage/coverage-summary.json`.';
+            }
+
+            // Buscar comentario previo para actualizarlo (evita spam de comentarios)
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const existingComment = comments.find(c =>
+              c.body.includes('<!-- coverage-report -->')
+            );
+
+            const body = `<!-- coverage-report -->
+            ## ${statusIcon} Reporte de Cobertura de Pruebas
+
+            **${statusText}**
+            ${coverageTable}
+
+            <details>
+            <summary>¿Cómo mejorar la cobertura?</summary>
+
+            - Agrega tests para las funciones sin cobertura en \`test/\`
+            - Ejecuta \`npm run test:coverage\` localmente para ver el detalle
+            - Revisa el reporte HTML en \`coverage/lcov-report/index.html\`
+            </details>
+
+            > _Generado automáticamente por el workflow de validación de PR_`;
+
+            if (existingComment) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existingComment.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
+
+      # Paso 9: Notificar fallo en Slack si la cobertura no supera el umbral
+      - name: Notificar fallo en Slack
+        if: failure()
+        uses: slackapi/slack-github-action@v1
+        with:
+          payload: |
+            {
+              "text": ":red_circle: *Fallo en el pipeline*",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": ":red_circle: *Cobertura insuficiente en PR*\n*Repositorio:* ${{ github.repository }}\n*PR:* ${{ github.event.pull_request.title }}\n*Autor:* ${{ github.actor }}\n*Ver detalles:* <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|Ver ejecución>"
+                  }
+                }
+              ]
+            }
+        env:
+          # Secret con prefijo CARVAJAL_ según estándar del equipo
+          SLACK_WEBHOOK_URL: ${{ secrets.CARVAJAL_SLACK_WEBHOOK_URL }}
+          SLACK_WEBHOOK_TYPE: INCOMING_WEBHOOK
+
+  # ──────────────────────────────────────────────────────────────
+  # JOB 3: Asignar labels automáticas según los archivos modificados
+  # ──────────────────────────────────────────────────────────────
+  labels-automaticas:
+    name: Asignar Labels Automáticas
+    runs-on: ubuntu-latest
+
+    steps:
+      # Paso único: Aplicar labels según las reglas definidas en .github/labeler.yml
+      # La acción compara los archivos modificados contra los patrones del labeler
+      - name: Aplicar labels según archivos modificados
+        uses: actions/labeler@v5
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          configuration-path: .github/labeler.yml
+          sync-labels: true  # Elimina labels que ya no aplican si los archivos cambian
